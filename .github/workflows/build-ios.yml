@@ -1,0 +1,28 @@
+name: Build iOS app (unsigned)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "VX640/**"
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        working-directory: VX640
+        run: |
+          xcodebuild -project VX640.xcodeproj -target VX640 -configuration Release -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO SYMROOT="$PWD/build" build
+      - name: Package unsigned IPA
+        working-directory: VX640
+        run: |
+          mkdir -p Payload
+          cp -R build/Release-iphoneos/VX640.app Payload/
+          zip -qr VX640-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VX640-unsigned-ipa
+          path: VX640/VX640-unsigned.ipa
