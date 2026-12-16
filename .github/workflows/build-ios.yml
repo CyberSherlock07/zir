@@ -20,12 +20,14 @@ jobs:
           python-version: "3.12"
       - name: Convert the detector to Core ML
         run: |
-          if [ ! -f model/vx_thermal.pt ]; then
-            echo "No model in the repository: the app is built without object detection."
-            exit 0
-          fi
           python -m pip install -q ultralytics coremltools
-          yolo export model=model/vx_thermal.pt format=coreml nms=True imgsz=640
+          mkdir -p model
+          if [ ! -f model/vx_thermal.pt ]; then
+            echo "No trained model in the repository yet: using stock YOLO11s to test the pipeline."
+            (cd model && yolo export model=yolo11s.pt format=coreml nms=True imgsz=640 && mv yolo11s.mlpackage vx_thermal.mlpackage)
+          else
+            yolo export model=model/vx_thermal.pt format=coreml nms=True imgsz=640
+          fi
           rm -rf VX640/VX640/VXThermal.mlpackage
           mv model/vx_thermal.mlpackage VX640/VX640/VXThermal.mlpackage
           ls -la VX640/VX640/VXThermal.mlpackage
@@ -39,6 +41,7 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/Release-iphoneos/VX640.app Payload/
+          ls -la Payload/VX640.app
           zip -qr VX640-unsigned.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
