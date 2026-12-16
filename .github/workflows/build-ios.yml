@@ -20,22 +20,36 @@ jobs:
           python-version: "3.12"
       - name: Convert the detector to Core ML
         run: |
-          python -m pip install -q ultralytics coremltools
-          mkdir -p model
-          if [ ! -f model/vx_thermal.pt ]; then
-            echo "No trained model in the repository yet: using stock YOLO11s to test the pipeline."
-            (cd model && yolo export model=yolo11s.pt format=coreml nms=True imgsz=640 && mv yolo11s.mlpackage vx_thermal.mlpackage)
-          else
-            yolo export model=model/vx_thermal.pt format=coreml nms=True imgsz=640
+          set -o pipefail
+          convert() {
+            python -m pip install -q ultralytics coremltools
+            mkdir -p model
+            if [ ! -f model/vx_thermal.pt ]; then
+              echo "No trained model in the repository yet: using stock YOLO11s to test the pipeline."
+              (cd model && yolo export model=yolo11s.pt format=coreml nms=True imgsz=640 && mv yolo11s.mlpackage vx_thermal.mlpackage)
+            else
+              yolo export model=model/vx_thermal.pt format=coreml nms=True imgsz=640
+            fi
+            rm -rf VX640/VX640/VXThermal.mlpackage
+            mv model/vx_thermal.mlpackage VX640/VX640/VXThermal.mlpackage
+            ls -la VX640/VX640/VXThermal.mlpackage
+          }
+          # Logs need a sign-in to read, so the tail of a failed conversion is repeated as an annotation.
+          if ! convert 2>&1 | tee convert.log; then
+            msg=$(tail -n 25 convert.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            echo "::error title=Core ML conversion failed::$msg"
+            exit 1
           fi
-          rm -rf VX640/VX640/VXThermal.mlpackage
-          mv model/vx_thermal.mlpackage VX640/VX640/VXThermal.mlpackage
-          ls -la VX640/VX640/VXThermal.mlpackage
       - name: Build
         working-directory: VX640
         run: |
-          xcodebuild -project VX640.xcodeproj -target VX640 -configuration Release -sdk iphoneos \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO SYMROOT="$PWD/build" build
+          set -o pipefail
+          if ! xcodebuild -project VX640.xcodeproj -target VX640 -configuration Release -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO SYMROOT="$PWD/build" build 2>&1 | tee build.log; then
+            msg=$(grep -E "error:|error :" build.log | head -n 20 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            echo "::error title=Build failed::$msg"
+            exit 1
+          fi
       - name: Package unsigned IPA
         working-directory: VX640
         run: |
