@@ -37,6 +37,8 @@ final class ObjectDetector: ObservableObject, @unchecked Sendable {
 
     let available: Bool
     static let minConfidence: Float = 0.35
+    /// Верхня смужка кадру, де прилад малює рядок стану (частка висоти).
+    static let statusBar: CGFloat = 0.065
 
     private let lock = NSLock()
     private var active = false                  // копія enabled для черги відео
@@ -162,6 +164,7 @@ final class ObjectDetector: ObservableObject, @unchecked Sendable {
         for (i, o) in ((request.results as? [VNRecognizedObjectObservation]) ?? []).enumerated() {
             guard let top = o.labels.first, top.confidence >= ObjectDetector.minConfidence else { continue }
             let b = o.boundingBox               // Vision рахує від нижнього лівого кута
+            if 1 - b.midY < ObjectDetector.statusBar { continue }   // напис у рядку стану приладу, а не об'єкт
             found.append(Detection(id: i,
                                    rect: CGRect(x: b.minX, y: 1 - b.maxY, width: b.width, height: b.height),
                                    label: top.identifier, confidence: top.confidence))
