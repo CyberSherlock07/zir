@@ -22,7 +22,8 @@ jobs:
         run: |
           set -o pipefail
           convert() {
-            python -m pip install -q ultralytics coremltools
+            # coremltools breaks on NumPy 2.4+ (array-to-scalar conversion became an error)
+            python -m pip install -q ultralytics coremltools "numpy<2.4"
             mkdir -p model
             if [ ! -f model/vx_thermal.pt ]; then
               echo "No trained model in the repository yet: using stock YOLO11s to test the pipeline."
