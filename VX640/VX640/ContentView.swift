@@ -66,10 +66,16 @@ struct ContentView: View {
                 .onTapGesture { showControls.toggle() }
                 .accessibilityLabel(Text("Відео з приладу"))
                 .accessibilityHint(Text("Торкніться, щоб показати або сховати кнопки"))
+            DetectionOverlay(detector: video.detector, fill: fill)
             if showControls {
                 VStack(spacing: 0) {
                     HStack(spacing: 10) {
                         Spacer()
+                        if video.detector.available {
+                            OverlayButton(icon: "viewfinder", label: "Розпізнавання об'єктів") {
+                                video.detector.enabled.toggle()
+                            }
+                        }
                         OverlayButton(icon: fill ? "arrow.down.right.and.arrow.up.left.square" : "arrow.up.left.and.arrow.down.right.square",
                                       label: fill ? "Вмістити кадр повністю" : "Заповнити екран") {
                             setFill(!fill)
@@ -126,6 +132,7 @@ struct ContentView: View {
     private var videoPanel: some View {
         ZStack {
             VideoView(stream: video)
+            DetectionOverlay(detector: video.detector)
             if !video.playing {
                 VStack(spacing: 6) {
                     Text(veilTitle).font(.headline)
@@ -409,6 +416,7 @@ struct ControlPage: View {
                       isOn: Binding(get: { model.rect }, set: { model.setRect($0) }))
             ToggleRow(title: "Картинка в картинці (PIP)",
                       isOn: Binding(get: { model.pip }, set: { model.setPip($0) }))
+            DetectToggle(detector: model.video.detector)
 
             SectionTitle("Дії")
             HStack(spacing: 8) {

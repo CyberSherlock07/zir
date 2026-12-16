@@ -11,6 +11,8 @@ final class VideoStream: ObservableObject, @unchecked Sendable {
     @Published var fps: Double = 0
 
     let displayLayer = AVSampleBufferDisplayLayer()
+    /// Розпізнавання об'єктів: отримує ті самі кадри, що й екран.
+    let detector = ObjectDetector()
 
     private let queue = DispatchQueue(label: "vx.video")
     private var tcp: TCPClient?
@@ -115,6 +117,7 @@ final class VideoStream: ObservableObject, @unchecked Sendable {
         fu.removeAll()
         needKey = true
         displayLayer.flush()
+        detector.reset()
         DispatchQueue.main.async {
             self.playing = false
             self.fps = 0
@@ -372,6 +375,7 @@ final class VideoStream: ObservableObject, @unchecked Sendable {
                                  Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
         }
         displayLayer.enqueue(sb)
+        detector.feed(sb, format: fmt, isKey: n[0] & 0x1F == 5)
         frames += 1
         if stage == 4 {
             DispatchQueue.main.async { if !self.playing { self.playing = true } }
