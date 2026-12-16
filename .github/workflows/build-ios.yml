@@ -24,13 +24,7 @@ jobs:
           convert() {
             # coremltools breaks on NumPy 2.4+ (array-to-scalar conversion became an error)
             python -m pip install -q ultralytics coremltools "numpy<2.4"
-            mkdir -p model
-            if [ ! -f model/vx_thermal.pt ]; then
-              echo "No trained model in the repository yet: using stock YOLO11s to test the pipeline."
-              (cd model && yolo export model=yolo11s.pt format=coreml nms=True imgsz=640 && mv yolo11s.mlpackage vx_thermal.mlpackage)
-            else
-              yolo export model=model/vx_thermal.pt format=coreml nms=True imgsz=640
-            fi
+            yolo export model=model/vx_thermal.pt format=coreml nms=True imgsz=640
             rm -rf VX640/VX640/VXThermal.mlpackage
             mv model/vx_thermal.mlpackage VX640/VX640/VXThermal.mlpackage
             ls -la VX640/VX640/VXThermal.mlpackage
