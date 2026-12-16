@@ -14,13 +14,18 @@ struct ContentView: View {
     @EnvironmentObject var model: DeviceModel
     @ObservedObject var video: VideoStream
     @State private var page: Page = .control
+    @State private var fullscreen = false
+    @State private var showControls = true
+    @State private var fill = false
 
     private let modes = ["Clip-On", "Handheld", "Scope", "Helmet"]
 
     var body: some View {
         GeometryReader { geo in
             Group {
-                if geo.size.width > geo.size.height {
+                if fullscreen {
+                    fullscreenView
+                } else if geo.size.width > geo.size.height {
                     HStack(spacing: 0) {
                         VStack(spacing: 8) {
                             header
@@ -46,6 +51,56 @@ struct ContentView: View {
         .background(Theme.bg.ignoresSafeArea())
         .foregroundColor(Theme.text)
         .overlay(alignment: .bottom) { toastView }
+        .statusBarHidden(fullscreen)
+        .persistentSystemOverlays(fullscreen ? .hidden : .automatic)
+    }
+
+    // MARK: повний екран
+
+    /// Відео на весь екран. Дотик до відео показує або ховає кнопки приладу.
+    private var fullscreenView: some View {
+        ZStack {
+            Color.black
+            VideoView(stream: video)
+                .contentShape(Rectangle())
+                .onTapGesture { showControls.toggle() }
+                .accessibilityLabel(Text("Відео з приладу"))
+                .accessibilityHint(Text("Торкніться, щоб показати або сховати кнопки"))
+            if showControls {
+                VStack(spacing: 0) {
+                    HStack(spacing: 10) {
+                        Spacer()
+                        OverlayButton(icon: fill ? "arrow.down.right.and.arrow.up.left.square" : "arrow.up.left.and.arrow.down.right.square",
+                                      label: fill ? "Вмістити кадр повністю" : "Заповнити екран") {
+                            setFill(!fill)
+                        }
+                        OverlayButton(icon: "xmark", label: "Вийти з повного екрана") {
+                            exitFullscreen()
+                        }
+                    }
+                    .padding(12)
+                    Spacer()
+                    KeyPad()
+                        .padding(10)
+                        .background(Color.black.opacity(0.45))
+                        .clipShape(RoundedRectangle(cornerRadius: 18))
+                        .frame(maxWidth: 560)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 14)
+                }
+            }
+        }
+        .ignoresSafeArea()
+    }
+
+    private func setFill(_ on: Bool) {
+        fill = on
+        video.displayLayer.videoGravity = on ? .resizeAspectFill : .resizeAspect
+    }
+
+    private func exitFullscreen() {
+        setFill(false)
+        fullscreen = false
     }
 
     // MARK: шапка
@@ -84,6 +139,13 @@ struct ContentView: View {
         .aspectRatio(4.0 / 3.0, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line, lineWidth: 1))
+        .overlay(alignment: .topTrailing) {
+            OverlayButton(icon: "arrow.up.left.and.arrow.down.right", label: "Відео на весь екран") {
+                showControls = true
+                fullscreen = true
+            }
+            .padding(8)
+        }
     }
 
     private var veilTitle: String {
@@ -164,6 +226,26 @@ struct Pill: View {
         case .idle: return Theme.dim
         case .rec: return Color.red
         }
+    }
+}
+
+/// Кругла напівпрозора кнопка поверх відео.
+struct OverlayButton: View {
+    let icon: String
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundColor(.white)
+                .frame(width: 44, height: 44)
+                .background(Color.black.opacity(0.5))
+                .clipShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(label))
     }
 }
 
