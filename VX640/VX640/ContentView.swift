@@ -417,6 +417,8 @@ struct ControlPage: View {
             ToggleRow(title: "Картинка в картинці (PIP)",
                       isOn: Binding(get: { model.pip }, set: { model.setPip($0) }))
             DetectToggle(detector: model.video.detector)
+            SpeciesToggle(detector: model.video.detector)
+            SightingsSection(journal: model.video.detector.journal)
 
             SectionTitle("Дії")
             HStack(spacing: 8) {

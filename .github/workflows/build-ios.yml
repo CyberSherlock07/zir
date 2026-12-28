@@ -35,6 +35,24 @@ jobs:
             echo "::error title=Core ML conversion failed::$msg"
             exit 1
           fi
+      # Experimental species model (The Cacophony Project, GPL-3.0). The app builds without it: the feature is then off.
+      - name: Convert the species model to Core ML
+        run: |
+          set -o pipefail
+          convert() {
+            python -m pip install -q "keras>=3.14" h5py
+            rm -rf VX640/VX640/Cacophony.mlpackage
+            python model/convert_cacophony.py model/cacophony/saved_model.keras VX640/VX640/Cacophony.mlpackage
+            ls -la VX640/VX640/Cacophony.mlpackage
+          }
+          if ! convert 2>&1 | tee convert2.log; then
+            rm -rf VX640/VX640/Cacophony.mlpackage
+            msg=$(tail -n 25 convert2.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            echo "::warning title=Species model conversion failed, building without it::$msg"
+          else
+            msg=$(grep -E "max diff" convert2.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            echo "::notice title=Species model converted::$msg"
+          fi
       - name: Build
         working-directory: VX640
         run: |

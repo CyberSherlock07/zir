@@ -13,6 +13,9 @@ struct Detection: Identifiable {
     let rect: CGRect
     let label: String
     let confidence: Float
+    /// Експериментальний вид: індекс у SpeciesModel.labels, -1 — ще збираються кадри, -2 — модель не впевнена, -3 — вимкнено.
+    var species = -3
+    var speciesConfidence: Float = 0
 }
 
 /// Розпізнавання об'єктів на відео нейромережею YOLO (Core ML).
@@ -29,6 +32,13 @@ final class ObjectDetector: ObservableObject, @unchecked Sendable {
             status = enabled ? "Запуск розпізнавання…" : ""
         }
     }
+    /// Експериментальне визначення виду тварини (другий етап після YOLO).
+    @Published var speciesEnabled = false {
+        didSet {
+            UserDefaults.standard.set(speciesEnabled, forKey: "species")
+            lock.lock(); speciesActive = speciesEnabled; lock.unlock()
+        }
+    }
     @Published private(set) var detections: [Detection] = []
     @Published private(set) var status = ""
     @Published private(set) var rate: Double = 0
@@ -36,12 +46,15 @@ final class ObjectDetector: ObservableObject, @unchecked Sendable {
     @Published private(set) var aspect: CGFloat = 4.0 / 3.0
 
     let available: Bool
+    let speciesAvailable = SpeciesTracker.available
+    let journal = SightingJournal()
     static let minConfidence: Float = 0.35
-    /// Верхня смужка кадру, де прилад малює рядок стану (частка висоти).
-    static let statusBar: CGFloat = 0.065
+    /// Верхня смужка кадру, де прилад малює рядок стану й напис компаса (частка висоти).
+    static let statusBar: CGFloat = 0.10
 
     private let lock = NSLock()
     private var active = false                  // копія enabled для черги відео
+    private var speciesActive = false           // копія speciesEnabled для черги розпізнавання
     private var busy = false
     private var failed = false
     private var lastRun = Date.distantPast
@@ -55,6 +68,19 @@ final class ObjectDetector: ObservableObject, @unchecked Sendable {
     private var request: VNCoreMLRequest?
     private var runs = 0
     private var rateMark = Date()
+    private let tracker = SpeciesTracker()
+    private var openSightings: [Int: OpenSighting] = [:]
+
+    private struct OpenSighting {
+        var start: TimeInterval
+        var last: TimeInterval
+        var frames = 0
+        var animal = 0
+        var yolo: String
+        var conf: Float = 0
+        var species = ""
+        var spConf: Float = 0
+    }
 
     init() {
         available = Bundle.main.url(forResource: "VXThermal", withExtension: "mlmodelc") != nil
@@ -62,6 +88,10 @@ final class ObjectDetector: ObservableObject, @unchecked Sendable {
             enabled = true                      // didSet в init не викликається — виставляємо решту вручну
             active = true
             status = "Запуск розпізнавання…"
+        }
+        if speciesAvailable && UserDefaults.standard.bool(forKey: "species") {
+            speciesEnabled = true
+            speciesActive = true
         }
     }
 
@@ -99,6 +129,10 @@ final class ObjectDetector: ObservableObject, @unchecked Sendable {
     /// Потік зупинився або перезапускається (викликається з черги відео).
     func reset() {
         dropSession()
+        work.async {
+            self.tracker.reset()
+            self.closeSightings(olderThan: nil)
+        }
         DispatchQueue.main.async {
             self.detections = []
             self.rate = 0
@@ -155,6 +189,7 @@ final class ObjectDetector: ObservableObject, @unchecked Sendable {
     private func run(_ image: CVImageBuffer) {
         if request == nil { loadModel() }
         guard let request = request else { return }
+        let started = Date()
         do {
             try VNImageRequestHandler(cvPixelBuffer: image, orientation: .up, options: [:]).perform([request])
         } catch {
@@ -169,6 +204,19 @@ final class ObjectDetector: ObservableObject, @unchecked Sendable {
                                    rect: CGRect(x: b.minX, y: 1 - b.maxY, width: b.width, height: b.height),
                                    label: top.identifier, confidence: top.confidence))
         }
+        lock.lock()
+        let wantSpecies = speciesActive
+        lock.unlock()
+        let now = Date().timeIntervalSinceReferenceDate
+        let infos = tracker.update(image: image, boxes: found.map { (rect: $0.rect, conf: $0.confidence) },
+                                   classify: wantSpecies, now: now)
+        for i in found.indices {
+            found[i].species = infos[i].species
+            found[i].speciesConfidence = infos[i].confidence
+            watch(found[i], track: infos[i].id, now: now)
+        }
+        closeSightings(olderThan: now - 2)
+        let latency = Int((Date().timeIntervalSince(started) * 1000).rounded())
         let w = CGFloat(CVPixelBufferGetWidth(image)), h = CGFloat(CVPixelBufferGetHeight(image))
         runs += 1
         var newRate: Double?
@@ -178,12 +226,48 @@ final class ObjectDetector: ObservableObject, @unchecked Sendable {
             runs = 0
             rateMark = Date()
         }
+        let shown = found
         DispatchQueue.main.async {
             guard self.enabled else { return }
-            self.detections = found
+            self.detections = shown
             if h > 0 { self.aspect = w / h }
             if let r = newRate { self.rate = r }
-            self.status = self.rate > 0 ? "Працює, \(Int(self.rate.rounded())) кадрів за секунду." : "Працює."
+            self.status = self.rate > 0
+                ? "Працює: \(Int(self.rate.rounded())) кадрів за секунду, затримка \(latency) мс на кадр."
+                : "Працює, затримка \(latency) мс на кадр."
+        }
+    }
+
+    // MARK: журнал спостережень (лише в черзі work)
+
+    /// Об'єкт, який YOLO назвав твариною або модель виду віднесла до тварин.
+    private func watch(_ d: Detection, track: Int, now: TimeInterval) {
+        var o = openSightings[track] ?? OpenSighting(start: now, last: now, yolo: d.label)
+        o.last = now
+        o.frames += 1
+        if d.label == "animal" {
+            o.animal += 1
+            o.yolo = d.label
+        }
+        o.conf = max(o.conf, d.confidence)
+        if d.species >= 0 && d.species < SpeciesModel.labels.count {
+            o.species = SpeciesModel.labels[d.species]
+            o.spConf = d.speciesConfidence
+        }
+        openSightings[track] = o
+    }
+
+    /// Закриває спостереження, яких не видно від моменту `olderThan` (nil — усі).
+    private func closeSightings(olderThan limit: TimeInterval?) {
+        for (key, o) in openSightings {
+            if let limit = limit, o.last > limit { continue }
+            openSightings[key] = nil
+            let bySpecies = !o.species.isEmpty && !SpeciesModel.notAnimal.contains(o.species)
+            // коротке миготіння рамки — не спостереження
+            guard o.last - o.start >= 1, o.animal >= 8 || (bySpecies && o.frames >= 8) else { continue }
+            let row = Sighting(time: Date(timeIntervalSinceReferenceDate: o.start), seconds: o.last - o.start,
+                               yolo: o.yolo, conf: o.conf, species: o.species, spConf: o.spConf)
+            DispatchQueue.main.async { self.journal.add(row) }
         }
     }
 }
@@ -199,6 +283,19 @@ enum DetectionStyle {
         case "animal": return "тварина"
         default: return label
         }
+    }
+
+    /// Підпис рамки: клас і впевненість YOLO, далі — експериментальний вид зі знаком питання.
+    static func caption(_ d: Detection) -> String {
+        var text = "\(name(d.label)) \(Int((d.confidence * 100).rounded()))%"
+        if d.species >= 0 && d.species < SpeciesModel.labels.count {
+            text += " · \(SpeciesModel.name(SpeciesModel.labels[d.species]))? \(Int((d.speciesConfidence * 100).rounded()))%"
+        } else if d.species == -2 {
+            text += " · вид не визначено"
+        } else if d.species == -1 {
+            text += " · вид…"
+        }
+        return text
     }
 
     static func color(_ label: String) -> Color {
@@ -257,7 +354,7 @@ struct DetectionBox: View {
             .stroke(color, lineWidth: 2)
             .frame(width: w, height: h)
             .overlay(alignment: .topLeading) {
-                Text("\(DetectionStyle.name(detection.label)) \(Int((detection.confidence * 100).rounded()))%")
+                Text(DetectionStyle.caption(detection))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(.black)
                     .padding(.horizontal, 4)
