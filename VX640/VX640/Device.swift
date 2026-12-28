@@ -175,7 +175,7 @@ final class DeviceModel: ObservableObject {
                 message = "Інтерфейс приладу не запущено — вимкніть і ввімкніть прилад"
                 return false
             }
-            guard size == FW.tkSize else {
+            guard FW.select(tkSize: size) else {
                 c.close()
                 message = "Невідома версія прошивки — керування вимкнено задля безпеки"
                 return false
