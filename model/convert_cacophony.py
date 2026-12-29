@@ -31,7 +31,12 @@ def main():
         x = torch.rand(1, 320, 320, 3) * 255
         with torch.no_grad():
             ref = wrap(x).numpy()
-            traced = torch.jit.trace(wrap, x, check_trace=False)
+            print("torch", torch.__version__, "keras", keras.__version__)
+            try:
+                trace = torch.jit.trace
+            except AttributeError:              # у нових PyTorch функція лишилась тільки в підмодулі
+                from torch.jit._trace import trace
+            traced = trace(wrap, x, check_trace=False)
             again = traced(x).numpy()
     print("trace max diff", float(np.abs(ref - again).max()))
     if dst == "-":
