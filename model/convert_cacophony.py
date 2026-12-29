@@ -42,6 +42,26 @@ def main():
     if dst == "-":
         return
     import coremltools as ct
+    from coremltools.converters.mil.frontend.torch import ops as tops
+    from coremltools.converters.mil.frontend.torch.torch_op_registry import _TORCH_OPS_REGISTRY, register_torch_op
+
+    # Keras на PyTorch викликає довгі назви операцій, яких coremltools не знає; це ті самі операції.
+    def alias(name, *candidates):
+        if name in _TORCH_OPS_REGISTRY:
+            return
+        real = next((getattr(tops, c) for c in candidates if hasattr(tops, c)), None)
+        if real is None:
+            print("no converter for", name)
+            return
+
+        def op(context, node):
+            return real(context, node)
+        op.__name__ = name
+        register_torch_op(op)
+
+    alias("subtract", "sub")
+    alias("multiply", "mul")
+    alias("divide", "true_divide", "div")
     ml = ct.convert(traced, inputs=[ct.TensorType(name="image", shape=(1, 320, 320, 3))],
                     outputs=[ct.TensorType(name="probs")], convert_to="mlprogram",
                     minimum_deployment_target=ct.target.iOS16)
