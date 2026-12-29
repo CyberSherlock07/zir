@@ -67,6 +67,7 @@ struct ContentView: View {
                 .accessibilityLabel(Text("Відео з приладу"))
                 .accessibilityHint(Text("Торкніться, щоб показати або сховати кнопки"))
             DetectionOverlay(detector: video.detector, fill: fill)
+            HotSpotOverlay(hot: model.hot, detector: video.detector, host: model.connected ? model.host : "", zoom: model.zoom, fill: fill)
             if showControls {
                 VStack(spacing: 0) {
                     HStack(spacing: 10) {
@@ -133,6 +134,7 @@ struct ContentView: View {
         ZStack {
             VideoView(stream: video)
             DetectionOverlay(detector: video.detector)
+            HotSpotOverlay(hot: model.hot, detector: video.detector, host: model.connected ? model.host : "", zoom: model.zoom)
             if !video.playing {
                 VStack(spacing: 6) {
                     Text(veilTitle).font(.headline)
@@ -416,6 +418,7 @@ struct ControlPage: View {
                       isOn: Binding(get: { model.rect }, set: { model.setRect($0) }))
             ToggleRow(title: "Картинка в картинці (PIP)",
                       isOn: Binding(get: { model.pip }, set: { model.setPip($0) }))
+            HotSpotToggle(hot: model.hot)
             DetectToggle(detector: model.video.detector)
             SpeciesToggle(detector: model.video.detector)
             SightingsSection(journal: model.video.detector.journal)

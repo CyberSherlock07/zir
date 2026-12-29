@@ -48,6 +48,7 @@ final class DeviceModel: ObservableObject {
     @Published var autosave: Bool { didSet { UserDefaults.standard.set(autosave, forKey: "autosave") } }
 
     let video = VideoStream()
+    let hot = HotSpotModel()
 
     private var cmd: DeviceShell?
     private var keys: DeviceShell?
